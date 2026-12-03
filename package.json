@@ -4,14 +4,14 @@
   "private": true,
   "description": "Cyberzi — Interactive Digital Safety & Cybersecurity Learning Platform",
   "type": "module",
-  "scripts": {
-    "dev": "concurrently -n API,WEB -c cyan,magenta \"npx.cmd tsx watch server/index.ts\" \"npx.cmd vite\"",
-    "dev:server": "npx.cmd tsx watch server/index.ts",
-    "dev:client": "npx.cmd vite",
-    "build": "npx.cmd tsc -b tsconfig.json && npx.cmd vite build && npx.cmd tsc -p tsconfig.server.json",
+    "scripts": {
+    "dev": "concurrently -n API,WEB -c cyan,magenta \"tsx watch server/index.ts\" \"vite\"",
+    "dev:server": "tsx watch server/index.ts",
+    "dev:client": "vite",
+    "build": "tsc -b tsconfig.json && vite build && tsc -p tsconfig.server.json",
     "start": "node dist-server/server/index.js",
-    "typecheck": "npx.cmd tsc -b tsconfig.json --noEmit && npx.cmd tsc -p tsconfig.server.json --noEmit",
-    "test": "npx.cmd vitest run"
+    "typecheck": "tsc -b tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "compression": "^1.8.0",

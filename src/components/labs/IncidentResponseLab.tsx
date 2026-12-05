@@ -1,157 +1,188 @@
-import { useState } from 'react';
-import { RotateCcw, ShieldAlert } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ShieldAlert, RotateCcw, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { ProgressBar, StatusNotice } from '../ui/Common';
+import type { LearningLevel } from '../../types/core';
+
+interface Props {
+  difficulty: LearningLevel;
+  onComplete: () => void;
+}
 
 interface IrStage {
   phase: string;
-  scenario: string;
-  options: Array<{
-    label: string;
-    points: number;
-    businessImpactDelta: number;
-    consequence: string;
-  }>;
+  prompt: string;
+  options: { label: string; score: number; consequence: string }[];
+  minLevel?: LearningLevel;
 }
 
 const IR_STAGES: IrStage[] = [
   {
-    phase: '1. Triage & Containment',
-    scenario:
-      'EDR flags suspicious outbound transfers and scheduled-task creation on `finance-ws-04`. Payroll processing runs on `finance-db-01` (currently unaffected).',
+    phase: '1. Triage & Prioritization',
+    prompt:
+      'EDR triggers a High-Severity alert: Workstation `OPS-WS-12` executed an unsigned binary and began scanning internal port 445 (SMB). First action?',
     options: [
       {
-        label: 'Isolate `finance-ws-04` via EDR network quarantine while preserving memory and keeping `finance-db-01` online.',
-        points: 20,
-        businessImpactDelta: 0,
-        consequence: 'Surgical containment stops spread immediately without disrupting healthy payroll servers.',
+        label: 'Validate alert telemetry, check user identity, and confirm whether host is actively spreading laterally',
+        score: 25,
+        consequence: 'Confirmed active lateral SMB probing by compromised service script.',
       },
       {
-        label: 'Unplug the entire building core switch to stop all network traffic.',
-        points: 5,
-        businessImpactDelta: 40,
-        consequence: 'Severe unnecessary outage across unaffected departments and loss of remote telemetry.',
+        label: 'Close the ticket as a false positive to save time',
+        score: 0,
+        consequence: 'Lateral movement continued unchecked into two adjacent subnets.',
       },
       {
-        label: 'Ignore the alert until end of shift.',
-        points: 0,
-        businessImpactDelta: 55,
-        consequence: 'Allows attacker lateral movement toward `finance-db-01`.',
+        label: 'Email the whole company asking who ran the binary',
+        score: 5,
+        consequence: 'Delayed response and alerted any insider/adversary watching email.',
       },
     ],
   },
   {
-    phase: '2. Investigation & Evidence',
-    scenario: 'Before cleaning `finance-ws-04`, IT asks if they can run a system wipe now.',
+    phase: '2. Containment',
+    prompt: 'You confirmed active lateral probing from `OPS-WS-12` using user `k.hassan`. Choose your containment step:',
     options: [
       {
-        label: 'Acquire volatile memory/process list and forensic disk snapshot first to determine entry vector and compromised accounts.',
-        points: 20,
-        businessImpactDelta: 0,
-        consequence: 'Preserves root-cause evidence so compromised credentials are not left active.',
+        label: 'Network-isolate OPS-WS-12 via EDR AND revoke k.hassan active sessions while keeping memory intact',
+        score: 25,
+        consequence: 'Contained spread immediately while preserving volatile evidence.',
       },
       {
-        label: 'Reimage immediately before checking which user or token was abused.',
-        points: 6,
-        businessImpactDelta: 25,
-        consequence: 'Host is wiped, but the attacker’s stolen credentials remain valid elsewhere.',
+        label: 'Wipe and reimage OPS-WS-12 immediately before collecting logs',
+        score: 10,
+        consequence: 'Stopped host activity, but destroyed forensic clues and left stolen token active.',
+      },
+      {
+        label: 'Shut down all enterprise database servers',
+        score: 5,
+        consequence: 'Caused severe business outage unnecessarily.',
       },
     ],
   },
   {
-    phase: '3. Eradication',
-    scenario: 'Forensics reveals a malicious scheduled task and stolen VPN session for user `m.salih`.',
+    phase: '3. Investigation & Eradication',
+    prompt:
+      'Forensics reveals a scheduled task (`UpdaterSvc`) created by a macro invoice and an unused VPN fallback account. Next step before recovery?',
     options: [
       {
-        label: 'Revoke all active sessions/tokens for `m.salih`, remove persistence, and rebuild `finance-ws-04` from golden image.',
-        points: 20,
-        businessImpactDelta: 0,
-        consequence: 'Complete eradication of both host persistence and identity session access.',
+        label: 'Remove persistence task, block macro execution, rotate compromised credentials, and disable legacy VPN account',
+        score: 25,
+        consequence: 'Entry vector and persistence eradicated cleanly.',
       },
       {
-        label: 'Delete only the scheduled task and leave `m.salih` sessions active.',
-        points: 4,
-        businessImpactDelta: 30,
-        consequence: 'Attacker reconnects immediately using the unrevoked VPN session.',
+        label: 'Restore backups immediately without removing the scheduled task',
+        score: 0,
+        consequence: 'Scheduled task re-triggered within 15 minutes of restore.',
+      },
+      {
+        label: 'Only rename the binary on disk',
+        score: 5,
+        consequence: 'Task still pointed to restored artifacts.',
       },
     ],
   },
   {
-    phase: '4. Recovery & Documentation',
-    scenario: 'Systems are ready to return to production. What final step closes the incident responsibly?',
+    phase: '4. Recovery & Post-Incident Documentation',
+    prompt: 'Eradication is verified. How do you complete recovery and post-incident review?',
     options: [
       {
-        label: 'Monitor closely during staged return, enforce FIDO2/TOTP MFA, and publish a blameless post-incident review with detection improvements.',
-        points: 20,
-        businessImpactDelta: 0,
-        consequence: 'Institutionalizes technical fixes and monitors for re-entry.',
+        label: 'Restore from verified clean backup, monitor heightened alerts for 72h, and publish root-cause lessons',
+        score: 25,
+        consequence: 'Safe return to production with durable control improvements.',
       },
       {
-        label: 'Close the ticket without documenting root cause or updating MFA controls.',
-        points: 4,
-        businessImpactDelta: 20,
-        consequence: 'Leaves the organization vulnerable to the exact same intrusion next week.',
+        label: 'Skip monitoring and delete incident notes',
+        score: 0,
+        consequence: 'Repeated gaps remain undocumented.',
+      },
+      {
+        label: 'Reconnect host directly without password/token rotation',
+        score: 5,
+        consequence: 'Residual access risk remained.',
+      },
+    ],
+  },
+  {
+    phase: '5. Advanced Governance & Scope Notification',
+    minLevel: 'advanced',
+    prompt:
+      'Audit reveals `k.hassan` also accessed a shared cloud bucket holding partner invoices (no customer DB access). What is the most defensible escalation?',
+    options: [
+      {
+        label: 'Preserve bucket access logs, quantify exact accessed object keys, and brief Legal/Privacy with confirmed facts only',
+        score: 25,
+        consequence: 'Accurate evidence-based legal briefing without premature speculation.',
+      },
+      {
+        label: 'Announce publicly that all customer databases were breached',
+        score: 0,
+        consequence: 'Contradicted zero-query DB logs and caused avoidable panic.',
+      },
+      {
+        label: 'Delete the cloud access logs to avoid paperwork',
+        score: 0,
+        consequence: 'Destroyed regulatory audit trail and violated compliance.',
       },
     ],
   },
 ];
 
-export function IncidentResponseLab({ onComplete }: { onComplete: () => void }) {
-  const { skillLevel } = useApp();
-  const [stageIdx, setStageIdx] = useState(0);
-  const [score, setScore] = useState(0);
-  const [disruption, setDisruption] = useState(0);
-  const [history, setHistory] = useState<Array<{ phase: string; consequence: string; points: number }>>([]);
+export const IncidentResponseLab: React.FC<Props> = ({ difficulty, onComplete }) => {
+  const { lang } = useApp();
+  const t = (en: string, ar: string, ku: string) => (lang === 'ar' ? ar : lang === 'ku' ? ku : en);
 
-  const finished = stageIdx >= IR_STAGES.length;
-  const current = IR_STAGES[stageIdx];
+  const stages = useMemo(() => {
+    const rank: Record<LearningLevel, number> = { beginner: 0, intermediate: 1, advanced: 2 };
+    return IR_STAGES.filter((s) => rank[difficulty] >= rank[s.minLevel || 'beginner']);
+  }, [difficulty]);
 
-  const choose = (opt: IrStage['options'][number]) => {
-    const newScore = score + opt.points;
-    setScore(newScore);
-    setDisruption((d) => Math.min(100, d + opt.businessImpactDelta));
-    setHistory((prev) => [...prev, { phase: current.phase, consequence: opt.consequence, points: opt.points }]);
-    if (stageIdx + 1 >= IR_STAGES.length) {
+  const [step, setStep] = useState(0);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [totalScore, setTotalScore] = useState(0);
+
+  const maxScore = stages.length * 25;
+  const finished = step >= stages.length;
+  const current = stages[step];
+
+  const handleChoose = (idx: number) => {
+    const opt = current.options[idx];
+    const nextScore = totalScore + opt.score;
+    setPicked((prev) => [...prev, idx]);
+    setTotalScore(nextScore);
+    if (step + 1 >= stages.length && nextScore >= Math.round(maxScore * 0.7)) {
       onComplete();
     }
-    setStageIdx((i) => i + 1);
-  };
-
-  const reset = () => {
-    setStageIdx(0);
-    setScore(0);
-    setDisruption(0);
-    setHistory([]);
+    setStep((s) => s + 1);
   };
 
   return (
     <div className="space-y-6">
-      <StatusNotice variant="info" title={`Incident Response Simulator (${skillLevel})`}>
-        Balance speed of containment, forensic evidence preservation, and business continuity across all four simulated response phases.
-      </StatusNotice>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="cz-card p-4">
-          <ProgressBar value={score} max={80} label={`Response Quality (${score}/80)`} />
+      {difficulty === 'beginner' && !finished && (
+        <div className="rounded-xl border border-[var(--border-accent)] bg-[var(--accent-cyan-soft)] p-3.5 text-xs text-[var(--text-primary)]">
+          {t(
+            'Beginner Tip: Prioritize preserving evidence, isolating only affected systems, and removing persistence before restoring backups.',
+            'تلميح المبتدئ: أعطِ الأولوية لحفظ الأدلة، وعزل الأنظمة المصابة فقط، وإزالة آليات البقاء قبل استعادة النسخ الاحتياطية.',
+            'ئامۆژگاری سەرەتایی: سەرەتا بەڵگە بپارێزە، تەنها ئامێرە تووشبووەکان جیا بکەرەوە، و پێش باکئەپ هۆکاری سەرەکی لاببە.',
+          )}
         </div>
-        <div className="cz-card p-4">
-          <ProgressBar value={disruption} max={100} label={`Avoidable Business Disruption (${disruption}%)`} />
-        </div>
-      </div>
+      )}
 
       {!finished ? (
-        <div className="cz-card p-6 space-y-4">
-          <div className="text-xs font-mono uppercase tracking-wider text-[#0891B2] dark:text-[#35D6F2]">
-            {current.phase}
+        <div className="surface-elevated rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between text-xs font-semibold text-[var(--accent-cyan)]">
+            <span>{current.phase}</span>
+            <span>
+              {t('Stage', 'المرحلة', 'قۆناغ')} {step + 1} / {stages.length}
+            </span>
           </div>
-          <p className="text-base font-bold text-[#0B132B] dark:text-[#F4F6FC]">{current.scenario}</p>
+          <p className="text-sm sm:text-base font-medium text-[var(--text-primary)]">{current.prompt}</p>
           <div className="space-y-2.5">
-            {current.options.map((opt) => (
+            {current.options.map((opt, idx) => (
               <button
-                key={opt.label}
+                key={idx}
                 type="button"
-                onClick={() => choose(opt)}
-                className="w-full rounded-xl border border-[#D2DCEB] bg-white p-4 text-start text-sm transition hover:border-[#0891B2] dark:border-[#23335E] dark:bg-[#0B1328] dark:hover:border-[#35D6F2]"
+                onClick={() => handleChoose(idx)}
+                className="w-full text-start rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3.5 text-sm text-[var(--text-primary)] hover:border-[var(--accent-cyan)] transition-colors"
               >
                 {opt.label}
               </button>
@@ -159,37 +190,43 @@ export function IncidentResponseLab({ onComplete }: { onComplete: () => void }) 
           </div>
         </div>
       ) : (
-        <div className="cz-card p-6 space-y-4">
-          <h3 className="text-xl font-extrabold text-[#0B132B] dark:text-[#F4F6FC]">
-            Simulation Complete — Response Score: {score}/80
-          </h3>
-          <div className="space-y-2.5">
-            {history.map((h) => (
-              <div key={h.phase} className="rounded-xl border border-[#D2DCEB] p-3.5 text-sm dark:border-[#23335E]">
-                <div className="flex justify-between font-semibold">
-                  <span>{h.phase}</span>
-                  <span className="font-mono text-[#0891B2] dark:text-[#35D6F2]">+{h.points} pts</span>
+        <div className="surface-elevated rounded-2xl p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
+              {totalScore >= Math.round(maxScore * 0.7) ? (
+                <CheckCircle2 className="h-5 w-5 text-[var(--status-success)]" />
+              ) : (
+                <ShieldAlert className="h-5 w-5 text-[var(--status-warning)]" />
+              )}
+              {t('Simulation Score:', 'نتيجة المحاكاة:', 'نمرەی هاوشێوەکردن:')} {totalScore} / {maxScore}
+            </h3>
+            <button
+              type="button"
+              onClick={() => {
+                setStep(0);
+                setPicked([]);
+                setTotalScore(0);
+              }}
+              className="btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> {t('Restart', 'إعادة المحاولة', 'دووبارە دەستپێکردنەوە')}
+            </button>
+          </div>
+          <div className="space-y-2">
+            {stages.map((st, idx) => {
+              const choice = st.options[picked[idx] ?? 0];
+              return (
+                <div key={st.phase} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 text-xs space-y-1">
+                  <div className="font-semibold text-[var(--accent-cyan)]">
+                    {st.phase} (+{choice.score} pts)
+                  </div>
+                  <div className="text-[var(--text-secondary)]">{choice.consequence}</div>
                 </div>
-                <p className="mt-1 text-xs text-[#475569] dark:text-[#A8B2C7]">{h.consequence}</p>
-              </div>
-            ))}
+              );
+            })}
           </div>
-          <button type="button" onClick={reset} className="cz-btn-secondary">
-            <RotateCcw className="h-4 w-4" />
-            Replay Simulation
-          </button>
-        </div>
-      )}
-
-      {history.length > 0 && !finished && (
-        <div className="rounded-xl border border-[#D2DCEB] p-4 text-xs dark:border-[#23335E]">
-          <div className="flex items-center gap-1.5 font-semibold text-[#0891B2] dark:text-[#35D6F2]">
-            <ShieldAlert className="h-4 w-4" />
-            Last Decision Consequence:
-          </div>
-          <p className="mt-1 text-[#475569] dark:text-[#A8B2C7]">{history[history.length - 1].consequence}</p>
         </div>
       )}
     </div>
   );
-}
+};

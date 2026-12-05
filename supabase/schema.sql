@@ -1,47 +1,48 @@
--- Optional PostgreSQL / Supabase schema for multi-instance serverless deployment
--- Run this inside your Supabase SQL editor if deploying to Vercel + Supabase.
+-- Optional Managed Postgres / Supabase Schema for Cyberzi Operation Zero
+-- Keeps rubric weights & facilitator actions strictly server-side (service_role only).
 
-create table if not exists public.oz_sessions (
+create table if not exists public.opzero_sessions (
   code text primary key,
-  title text not null,
-  status text not null check (status in ('waiting', 'active', 'paused', 'ended')),
+  case_title text not null default 'CASE 001: THE SILENT BREACH',
+  status text not null check (status in ('waiting', 'active', 'paused', 'ended')) default 'active',
   outcome_revealed boolean not null default false,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  expires_at timestamptz not null
+  expires_at timestamptz not null default (now() + interval '12 hours')
 );
 
-create table if not exists public.oz_participants (
+create table if not exists public.opzero_participants (
   id uuid primary key default gen_random_uuid(),
-  session_code text not null references public.oz_sessions(code) on delete cascade,
-  display_name text not null,
+  session_code text not null references public.opzero_sessions(code) on delete cascade,
+  display_name text not null check (char_length(display_name) between 2 and 32),
   role text not null check (role in ('threat-intel', 'forensics', 'incident-response', 'soc')),
-  flags_json jsonb not null default '[]'::jsonb,
-  current_order int not null default 1,
-  total_score numeric not null default 0,
-  completed_at timestamptz,
+  case_state jsonb not null default '{}'::jsonb,
   joined_at timestamptz not null default now()
 );
 
-create index if not exists idx_oz_participants_session on public.oz_participants(session_code);
-
-create table if not exists public.oz_answers (
+create table if not exists public.opzero_submissions (
   id uuid primary key default gen_random_uuid(),
-  participant_id uuid not null references public.oz_participants(id) on delete cascade,
-  session_code text not null references public.oz_sessions(code) on delete cascade,
-  question_id text not null,
-  question_order int not null,
-  choice_id text not null,
-  score_earned numeric not null,
+  participant_id uuid not null references public.opzero_participants(id) on delete cascade,
+  question_index integer not null check (question_index between 0 and 4),
+  choice_id text not null check (choice_id in ('A', 'B', 'C', 'D', 'E', 'F')),
   consequence text not null,
-  answered_at timestamptz not null default now(),
-  unique (participant_id, question_id)
+  created_at timestamptz not null default now(),
+  unique (participant_id, question_index)
 );
 
-create index if not exists idx_oz_answers_session on public.oz_answers(session_code);
+create table if not exists public.opzero_evaluations (
+  participant_id uuid primary key references public.opzero_participants(id) on delete cascade,
+  total_score integer not null check (total_score between 0 and 100),
+  performance_level text not null,
+  dimensions jsonb not null,
+  summary text not null,
+  created_at timestamptz not null default now()
+);
 
--- Row-Level Security: lock direct anon client access so all scoring and facilitator
--- mutations go strictly through server-side API endpoints using service_role.
-alter table public.oz_sessions enable row level security;
-alter table public.oz_participants enable row level security;
-alter table public.oz_answers enable row level security;
+-- Enable Row Level Security and block direct client writes to protect against score tampering
+alter table public.opzero_sessions enable row level security;
+alter table public.opzero_participants enable row level security;
+alter table public.opzero_submissions enable row level security;
+alter table public.opzero_evaluations enable row level security;
+
+create policy "Public read session metadata"
+  on public.opzero_sessions for select using (true);

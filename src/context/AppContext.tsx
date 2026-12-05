@@ -1,247 +1,403 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import type { LanguageCode, SkillLevel, ThemeMode } from '../types';
-import { dictionaries, LANGUAGES } from '../i18n';
-import type { TranslationDict } from '../i18n/en';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import type { Language, LearningLevel, ProgressState, ThemeMode } from '../types/core';
 
-interface StoredProgress {
-  xp: number;
-  completedLessons: string[]; // format: `${topicId}:${level}`
-  completedLabs: string[];
-  completedChallenges: string[];
-  securityScore: number | null;
-  learnerName: string;
-}
+const STORAGE_KEYS = {
+  lang: 'cyberzi_lang_v1',
+  theme: 'cyberzi_theme_v1',
+  reducedMotion: 'cyberzi_reduced_motion_v1',
+  progress: 'cyberzi_progress_v1',
+};
 
-const DEFAULT_PROGRESS: StoredProgress = {
+const DEFAULT_PROGRESS: ProgressState = {
   xp: 0,
+  level: 'beginner',
   completedLessons: [],
   completedLabs: [],
   completedChallenges: [],
-  securityScore: null,
-  learnerName: '',
+  unlockedBadges: [],
+  quizScores: {},
+  securityScoreResult: null,
 };
 
+export interface AccountUser {
+  id: string;
+  username: string;
+  displayName: string;
+}
+
 interface AppContextValue {
+  lang: Language;
+  setLang: (lang: Language) => void;
   theme: ThemeMode;
   toggleTheme: () => void;
-  language: LanguageCode;
-  setLanguage: (lang: LanguageCode) => void;
-  dir: 'ltr' | 'rtl';
-  t: TranslationDict;
   reducedMotion: boolean;
   toggleReducedMotion: () => void;
-  skillLevel: SkillLevel;
-  setSkillLevel: (level: SkillLevel) => void;
-  progress: StoredProgress;
-  completeLesson: (topicId: string, level: SkillLevel, xpReward: number) => void;
-  completeLab: (labId: string, xpReward: number) => void;
-  completeChallenge: (challengeId: string, xpReward: number) => void;
-  saveSecurityScore: (score: number) => void;
-  setLearnerName: (name: string) => void;
-  earnedBadges: string[];
-  certificateUnlocked: boolean;
+  progress: ProgressState;
+  setLearningLevel: (level: LearningLevel) => void;
+  completeLesson: (lessonId: string, scorePct: number, xpEarned: number) => void;
+  completeLab: (labId: string, xpEarned: number) => void;
+  completeChallenge: (challengeId: string, xpEarned: number) => void;
+  saveSecurityScore: (score: number, tier: string) => void;
+  resetProgress: () => void;
+  accountUser: AccountUser | null;
+  authLoading: boolean;
+  registerAccount: (username: string, displayName: string, password: string) => Promise<void>;
+  loginAccount: (username: string, password: string) => Promise<void>;
+  logoutAccount: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-function safeReadJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return { ...fallback, ...JSON.parse(raw) };
-  } catch {
-    return fallback;
-  }
+function computeBadges(next: ProgressState): string[] {
+  const badges = new Set(next.unlockedBadges);
+  if (next.completedLessons.length >= 1) badges.add('first-lesson');
+  if (next.completedLessons.length >= 5) badges.add('curriculum-explorer');
+  if (next.completedLessons.length >= 14) badges.add('academy-scholar');
+  if (next.completedLabs.length >= 1) badges.add('lab-initiate');
+  if (next.completedLabs.length >= 4) badges.add('hands-on-defender');
+  if (next.completedLabs.length >= 8) badges.add('lab-master');
+  if (next.completedChallenges.length >= 3) badges.add('quick-responder');
+  if (next.xp >= 500) badges.add('cyber-sentinel');
+  if (next.securityScoreResult !== null) badges.add('hygiene-auditor');
+  return Array.from(badges);
 }
 
-export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<ThemeMode>(() => {
+function normalizeProgress(raw: Partial<ProgressState> | null | undefined): ProgressState {
+  if (!raw || typeof raw !== 'object') return DEFAULT_PROGRESS;
+  const merged: ProgressState = {
+    ...DEFAULT_PROGRESS,
+    ...raw,
+    completedLessons: Array.isArray(raw.completedLessons) ? raw.completedLessons : [],
+    completedLabs: Array.isArray(raw.completedLabs) ? raw.completedLabs : [],
+    completedChallenges: Array.isArray(raw.completedChallenges) ? raw.completedChallenges : [],
+    unlockedBadges: Array.isArray(raw.unlockedBadges) ? raw.unlockedBadges : [],
+    quizScores: raw.quizScores && typeof raw.quizScores === 'object' ? raw.quizScores : {},
+  };
+  merged.unlockedBadges = computeBadges(merged);
+  return merged;
+}
+
+function mergeProgress(localP: ProgressState, remoteP: ProgressState | null | undefined): ProgressState {
+  if (!remoteP) return localP;
+  const norm = normalizeProgress(remoteP);
+  const completedLessons = Array.from(new Set([...localP.completedLessons, ...norm.completedLessons]));
+  const completedLabs = Array.from(new Set([...localP.completedLabs, ...norm.completedLabs]));
+  const completedChallenges = Array.from(new Set([...localP.completedChallenges, ...norm.completedChallenges]));
+  const quizScores: Record<string, number> = { ...localP.quizScores };
+  for (const [k, v] of Object.entries(norm.quizScores)) {
+    quizScores[k] = Math.max(quizScores[k] ?? 0, v);
+  }
+  const merged: ProgressState = {
+    xp: Math.max(localP.xp, norm.xp),
+    level: norm.level || localP.level,
+    completedLessons,
+    completedLabs,
+    completedChallenges,
+    unlockedBadges: [],
+    quizScores,
+    securityScoreResult: norm.securityScoreResult || localP.securityScoreResult,
+  };
+  merged.unlockedBadges = computeBadges(merged);
+  return merged;
+}
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [lang, setLangState] = useState<Language>(() => {
     try {
-      const saved = localStorage.getItem('cyberzi_theme');
-      return saved === 'light' ? 'light' : 'dark';
+      const saved = localStorage.getItem(STORAGE_KEYS.lang);
+      if (saved === 'en' || saved === 'ar' || saved === 'ku') return saved;
     } catch {
-      return 'dark';
+      // ignore storage errors
     }
+    return 'en';
   });
 
-  const [language, setLanguageState] = useState<LanguageCode>(() => {
+  const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
-      const saved = localStorage.getItem('cyberzi_lang');
-      return saved === 'ar' || saved === 'ckb' ? saved : 'en';
+      const saved = localStorage.getItem(STORAGE_KEYS.theme);
+      if (saved === 'dark' || saved === 'light') return saved;
     } catch {
-      return 'en';
+      // ignore
     }
+    return 'dark';
   });
 
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('cyberzi_reduced_motion');
+      const saved = localStorage.getItem(STORAGE_KEYS.reducedMotion);
       if (saved === 'true') return true;
       if (saved === 'false') return false;
-      return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     } catch {
-      return false;
+      // ignore
     }
+    return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   });
 
-  const [skillLevel, setSkillLevelState] = useState<SkillLevel>(() => {
+  const [progress, setProgress] = useState<ProgressState>(() => {
     try {
-      const saved = localStorage.getItem('cyberzi_level');
-      return saved === 'intermediate' || saved === 'advanced' ? saved : 'beginner';
+      const raw = localStorage.getItem(STORAGE_KEYS.progress);
+      if (raw) return normalizeProgress(JSON.parse(raw));
     } catch {
-      return 'beginner';
+      // ignore
     }
+    return DEFAULT_PROGRESS;
   });
 
-  const [progress, setProgress] = useState<StoredProgress>(() =>
-    safeReadJson('cyberzi_progress', DEFAULT_PROGRESS)
-  );
-
-  const dir = useMemo(
-    () => LANGUAGES.find((l) => l.code === language)?.dir || 'ltr',
-    [language]
-  );
+  const [accountUser, setAccountUser] = useState<AccountUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const accountRef = useRef<AccountUser | null>(null);
+  accountRef.current = accountUser;
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    let active = true;
+    fetch('/api/auth/me')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        if (data.user) {
+          setAccountUser(data.user);
+          if (data.progress) {
+            setProgress((prev) => {
+              const merged = mergeProgress(prev, data.progress);
+              try {
+                localStorage.setItem(STORAGE_KEYS.progress, JSON.stringify(merged));
+              } catch {
+                // ignore
+              }
+              return merged;
+            });
+          }
+        }
+      })
+      .catch(() => {
+        // Offline/static fallback
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang === 'ku' ? 'ckb' : lang;
+    document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
     try {
-      localStorage.setItem('cyberzi_theme', theme);
+      localStorage.setItem(STORAGE_KEYS.lang, lang);
     } catch {
-      // ignore storage errors
+      // ignore
+    }
+  }, [lang]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem(STORAGE_KEYS.theme, theme);
+    } catch {
+      // ignore
     }
   }, [theme]);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute('lang', language);
-    root.setAttribute('dir', dir);
+    document.documentElement.setAttribute('data-reduced-motion', reducedMotion ? 'true' : 'false');
     try {
-      localStorage.setItem('cyberzi_lang', language);
-    } catch {
-      // ignore
-    }
-  }, [language, dir]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (reducedMotion) root.classList.add('reduce-motion');
-    else root.classList.remove('reduce-motion');
-    try {
-      localStorage.setItem('cyberzi_reduced_motion', String(reducedMotion));
+      localStorage.setItem(STORAGE_KEYS.reducedMotion, String(reducedMotion));
     } catch {
       // ignore
     }
   }, [reducedMotion]);
 
-  useEffect(() => {
+  const syncRemoteProgress = useCallback((next: ProgressState) => {
+    if (!accountRef.current) return;
+    fetch('/api/progress', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ progress: next }),
+    }).catch(() => {
+      // Non-blocking sync
+    });
+  }, []);
+
+  const updateProgress = useCallback(
+    (updater: (prev: ProgressState) => ProgressState) => {
+      setProgress((prev) => {
+        const updated = updater(prev);
+        const withBadges: ProgressState = {
+          ...updated,
+          unlockedBadges: computeBadges(updated),
+        };
+        try {
+          localStorage.setItem(STORAGE_KEYS.progress, JSON.stringify(withBadges));
+        } catch {
+          // ignore
+        }
+        syncRemoteProgress(withBadges);
+        return withBadges;
+      });
+    },
+    [syncRemoteProgress],
+  );
+
+  const setLang = useCallback((nextLang: Language) => setLangState(nextLang), []);
+  const toggleTheme = useCallback(() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark')), []);
+  const toggleReducedMotion = useCallback(() => setReducedMotion((prev) => !prev), []);
+
+  const setLearningLevel = useCallback(
+    (level: LearningLevel) => {
+      updateProgress((prev) => ({ ...prev, level }));
+    },
+    [updateProgress],
+  );
+
+  const completeLesson = useCallback(
+    (lessonId: string, scorePct: number, xpEarned: number) => {
+      updateProgress((prev) => {
+        const alreadyDone = prev.completedLessons.includes(lessonId);
+        const prevBest = prev.quizScores[lessonId] ?? 0;
+        return {
+          ...prev,
+          xp: alreadyDone ? prev.xp : prev.xp + xpEarned,
+          completedLessons: alreadyDone ? prev.completedLessons : [...prev.completedLessons, lessonId],
+          quizScores: {
+            ...prev.quizScores,
+            [lessonId]: Math.max(prevBest, scorePct),
+          },
+        };
+      });
+    },
+    [updateProgress],
+  );
+
+  const completeLab = useCallback(
+    (labId: string, xpEarned: number) => {
+      updateProgress((prev) => {
+        if (prev.completedLabs.includes(labId)) return prev;
+        return {
+          ...prev,
+          xp: prev.xp + xpEarned,
+          completedLabs: [...prev.completedLabs, labId],
+        };
+      });
+    },
+    [updateProgress],
+  );
+
+  const completeChallenge = useCallback(
+    (challengeId: string, xpEarned: number) => {
+      updateProgress((prev) => {
+        if (prev.completedChallenges.includes(challengeId)) return prev;
+        return {
+          ...prev,
+          xp: prev.xp + xpEarned,
+          completedChallenges: [...prev.completedChallenges, challengeId],
+        };
+      });
+    },
+    [updateProgress],
+  );
+
+  const saveSecurityScore = useCallback(
+    (score: number, tier: string) => {
+      updateProgress((prev) => ({
+        ...prev,
+        xp: prev.securityScoreResult ? prev.xp : prev.xp + 40,
+        securityScoreResult: {
+          score,
+          tier,
+          completedAt: new Date().toISOString(),
+        },
+      }));
+    },
+    [updateProgress],
+  );
+
+  const resetProgress = useCallback(() => {
+    setProgress(DEFAULT_PROGRESS);
     try {
-      localStorage.setItem('cyberzi_level', skillLevel);
+      localStorage.removeItem(STORAGE_KEYS.progress);
     } catch {
       // ignore
     }
-  }, [skillLevel]);
+    syncRemoteProgress(DEFAULT_PROGRESS);
+  }, [syncRemoteProgress]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('cyberzi_progress', JSON.stringify(progress));
-    } catch {
-      // ignore
-    }
-  }, [progress]);
+  const registerAccount = useCallback(
+    async (username: string, displayName: string, password: string) => {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, displayName, password, progress }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Registration failed');
+      setAccountUser(data.user);
+    },
+    [progress],
+  );
 
-  const completeLesson = (topicId: string, level: SkillLevel, xpReward: number) => {
-    const key = `${topicId}:${level}`;
-    setProgress((prev) => {
-      if (prev.completedLessons.includes(key)) return prev;
-      return {
-        ...prev,
-        xp: prev.xp + xpReward,
-        completedLessons: [...prev.completedLessons, key],
-      };
-    });
-  };
+  const loginAccount = useCallback(
+    async (username: string, password: string) => {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Sign in failed');
+      setAccountUser(data.user);
+      if (data.progress) {
+        const merged = mergeProgress(progress, data.progress);
+        setProgress(merged);
+        try {
+          localStorage.setItem(STORAGE_KEYS.progress, JSON.stringify(merged));
+        } catch {
+          // ignore
+        }
+        fetch('/api/progress', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ progress: merged }),
+        }).catch(() => {});
+      }
+    },
+    [progress],
+  );
 
-  const completeLab = (labId: string, xpReward: number) => {
-    setProgress((prev) => {
-      if (prev.completedLabs.includes(labId)) return prev;
-      return {
-        ...prev,
-        xp: prev.xp + xpReward,
-        completedLabs: [...prev.completedLabs, labId],
-      };
-    });
-  };
+  const logoutAccount = useCallback(async () => {
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    setAccountUser(null);
+  }, []);
 
-  const completeChallenge = (challengeId: string, xpReward: number) => {
-    setProgress((prev) => {
-      if (prev.completedChallenges.includes(challengeId)) return prev;
-      return {
-        ...prev,
-        xp: prev.xp + xpReward,
-        completedChallenges: [...prev.completedChallenges, challengeId],
-      };
-    });
-  };
+  return (
+    <AppContext.Provider
+      value={{
+        lang,
+        setLang,
+        theme,
+        toggleTheme,
+        reducedMotion,
+        toggleReducedMotion,
+        progress,
+        setLearningLevel,
+        completeLesson,
+        completeLab,
+        completeChallenge,
+        saveSecurityScore,
+        resetProgress,
+        accountUser,
+        authLoading,
+        registerAccount,
+        loginAccount,
+        logoutAccount,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+};
 
-  const saveSecurityScore = (score: number) => {
-    setProgress((prev) => ({
-      ...prev,
-      xp: prev.securityScore === null ? prev.xp + 40 : prev.xp,
-      securityScore: score,
-    }));
-  };
-
-  const setLearnerName = (name: string) => {
-    setProgress((prev) => ({ ...prev, learnerName: name.slice(0, 48) }));
-  };
-
-  const earnedBadges = useMemo(() => {
-    const badges: string[] = [];
-    if (progress.completedLessons.length >= 1) badges.push('first-signal');
-    if (progress.completedLessons.length >= 5) badges.push('cyber-scholar');
-    if (progress.completedLabs.length >= 3) badges.push('hands-on-defender');
-    if (progress.completedChallenges.length >= 4) badges.push('threat-hunter');
-    if (progress.securityScore !== null) badges.push('self-auditor');
-    if (progress.xp >= 500) badges.push('soc-vanguard');
-    return badges;
-  }, [progress]);
-
-  // Certificates are ONLY unlocked through genuine completion of >= 5 lessons
-  // (or >= 3 lessons + >= 2 practical labs). Never simply for visiting a page.
-  const certificateUnlocked =
-    progress.completedLessons.length >= 5 ||
-    (progress.completedLessons.length >= 3 && progress.completedLabs.length >= 2);
-
-  const value: AppContextValue = {
-    theme,
-    toggleTheme: () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark')),
-    language,
-    setLanguage: (lang) => setLanguageState(lang),
-    dir,
-    t: dictionaries[language],
-    reducedMotion,
-    toggleReducedMotion: () => setReducedMotion((prev) => !prev),
-    skillLevel,
-    setSkillLevel: (lvl) => setSkillLevelState(lvl),
-    progress,
-    completeLesson,
-    completeLab,
-    completeChallenge,
-    saveSecurityScore,
-    setLearnerName,
-    earnedBadges,
-    certificateUnlocked,
-  };
-
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
-}
-
-export function useApp() {
+export function useApp(): AppContextValue {
   const ctx = useContext(AppContext);
   if (!ctx) throw new Error('useApp must be used inside AppProvider');
   return ctx;

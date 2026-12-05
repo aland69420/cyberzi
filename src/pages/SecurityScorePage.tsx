@@ -1,195 +1,239 @@
-import { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Gauge, RotateCcw, ShieldAlert } from 'lucide-react';
+import { ShieldCheck, AlertTriangle, ArrowRight, RotateCcw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { SECURITY_SCORE_QUESTIONS } from '../data/securityScoreData';
-import { pickText } from '../i18n';
-import { ProgressBar, StatusNotice } from '../components/ui/Common';
+import { SECURITY_SCORE_QUESTIONS } from '../data/challengesAndScoreData';
+import { EDUCATION_TOPICS } from '../data/educationData';
+import { CYBER_LABS } from '../data/labsCatalog';
+import { UI_TRANSLATIONS, pickText } from '../i18n/translations';
 
-export function SecurityScorePage() {
-  const { t, language, saveSecurityScore } = useApp();
-  const [answers, setAnswers] = useState<Record<string, number>>({});
+export const SecurityScorePage: React.FC = () => {
+  const { lang, saveSecurityScore } = useApp();
+  const [selected, setSelected] = useState<Record<string, number>>({});
   const [submitted, setSubmitted] = useState(false);
 
-  const answeredCount = Object.keys(answers).length;
-  const totalQuestions = SECURITY_SCORE_QUESTIONS.length;
-  const allAnswered = answeredCount === totalQuestions;
+  const allAnswered = Object.keys(selected).length === SECURITY_SCORE_QUESTIONS.length;
 
-  const computeResults = () => {
+  const result = useMemo(() => {
+    if (!submitted) return null;
     let total = 0;
     const strengths: string[] = [];
-    const improvements: Array<{ text: string; path?: string; label?: string }> = [];
+    const improvements: { area: string; recId: string; labId: string }[] = [];
 
     for (const q of SECURITY_SCORE_QUESTIONS) {
-      const idx = answers[q.id];
-      if (idx === undefined) continue;
-      const opt = q.options[idx];
-      total += opt.points;
-      if (opt.strengthHint) strengths.push(pickText(opt.strengthHint, language));
-      if (opt.improveHint) {
-        improvements.push({
-          text: pickText(opt.improveHint, language),
-          path: opt.recommendedPath,
-          label: opt.recommendedLabel,
-        });
+      const idx = selected[q.id] ?? 0;
+      const pts = q.options[idx]?.points ?? 0;
+      total += pts;
+      const areaTitle = pickText(q.area, lang);
+      if (pts >= q.weight * 0.8) {
+        strengths.push(areaTitle);
+      } else {
+        improvements.push({ area: areaTitle, recId: q.recommendationId, labId: q.recommendedLabId });
       }
     }
 
-    let level = 'Needs Immediate Hardening';
-    if (total >= 85) level = 'Strong Digital Hygiene';
-    else if (total >= 65) level = 'Solid Foundation with Gaps';
-    else if (total >= 45) level = 'Moderate Exposure';
+    const score = Math.min(100, Math.round(total));
+    const tier =
+      score >= 85
+        ? { en: 'Strong Digital Posture', ar: 'وضعية رقمية قوية', ku: 'ئاستی پاراستنی بەهێز' }
+        : score >= 60
+          ? { en: 'Moderate — Room to Harden', ar: 'متوسط — يحتاج تعزيزاً', ku: 'مامناوەند — پێویستی بە بەهێزکردنە' }
+          : { en: 'At Risk — Priority Actions Needed', ar: 'معرض للخطر — يتطلب إجراءات فورية', ku: 'لە مەترسیدایە — هەنگاوی خێرا پێویستە' };
 
-    return { total, level, strengths, improvements };
-  };
+    return { score, tier, strengths, improvements };
+  }, [submitted, selected, lang]);
 
-  const handleCalculate = () => {
+  const handleCalculate = (e: React.FormEvent) => {
+    e.preventDefault();
     if (!allAnswered) return;
-    const { total } = computeResults();
-    saveSecurityScore(total);
     setSubmitted(true);
+    let total = 0;
+    for (const q of SECURITY_SCORE_QUESTIONS) {
+      total += q.options[selected[q.id] ?? 0]?.points ?? 0;
+    }
+    const clamped = Math.min(100, Math.round(total));
+    const tierLabel = clamped >= 85 ? 'Strong' : clamped >= 60 ? 'Moderate' : 'Needs Improvement';
+    saveSecurityScore(clamped, tierLabel);
   };
-
-  const results = submitted ? computeResults() : null;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
-      <h1 className="text-3xl font-extrabold text-[#0B132B] dark:text-[#F4F6FC]">
-        {t.securityScore.title}
-      </h1>
-      <p className="mt-2 text-sm text-[#475569] dark:text-[#A8B2C7]">
-        {t.securityScore.subtitle}
-      </p>
+    <div className="mx-auto max-w-[920px] px-4 sm:px-6 py-10 space-y-8">
+      <div className="space-y-3">
+        <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border-accent)] bg-[var(--accent-cyan-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent-cyan)]">
+          <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+          {pickText(UI_TRANSLATIONS.nav.securityScore, lang)}
+        </span>
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[var(--text-primary)]">
+          {lang === 'ar'
+            ? 'مؤشر الأمان الرقمي الشخصي'
+            : lang === 'ku'
+              ? 'نمرەی ئاسایشی دیجیتاڵی کەسی'
+              : 'Personal Digital Security Score'}
+        </h1>
+        <p className="text-[var(--text-muted)]">
+          {lang === 'ar'
+            ? 'تقييم ذاتي تعليمي من 100 نقطة لعاداتك الرقمية. هذا التقييم توعوي وليس تدقيقاً أمنياً مهنياً.'
+            : lang === 'ku'
+              ? 'هەڵسەنگاندنێکی فێرکاری لە ١٠٠ خاڵ بۆ خووە دیجیتاڵییەکانت. ئەمە پشکنینێکی فێرکارییە نەک پشکنینی پیشەیی.'
+              : 'An educational self-assessment out of 100 evaluating everyday security habits. This is educational guidance, not a formal security audit.'}
+        </p>
 
-      <div className="mt-5">
-        <StatusNotice variant="warning" title="Educational Self-Assessment Only">
-          This assessment evaluates general habits locally in your browser. It is not a formal security audit and never collects passwords, PINs, or recovery codes.
-        </StatusNotice>
+        <div className="rounded-xl border border-[var(--status-warning)]/40 bg-[var(--status-warning)]/10 p-4 flex items-start gap-3 text-sm">
+          <AlertTriangle className="h-5 w-5 text-[var(--status-warning)] shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            {lang === 'ar'
+              ? 'تنبيه الخصوصية: لا تُدخل أبداً كلمات مرور أو رموز استرداد أو أي بيانات حساسة حقيقية هنا.'
+              : lang === 'ku'
+                ? 'ئاگاداری تایبەتمەندی: هەرگیز وشەی نهێنی ڕاستەقینە یان کۆدی گەڕاندنەوە لێرە مەنووسە.'
+                : 'Privacy notice: Never enter real passwords, recovery codes, or personal secrets anywhere on this form.'}
+          </span>
+        </div>
       </div>
 
-      {!results ? (
-        <div className="mt-8 space-y-6">
-          <div className="cz-card p-5">
-            <ProgressBar
-              value={answeredCount}
-              max={totalQuestions}
-              label={`Answered ${answeredCount} of ${totalQuestions}`}
-            />
-          </div>
-
+      {!result ? (
+        <form onSubmit={handleCalculate} className="space-y-5">
           {SECURITY_SCORE_QUESTIONS.map((q, qIdx) => (
-            <div key={q.id} className="cz-card p-6">
-              <div className="text-xs font-mono uppercase tracking-wider text-[#0891B2] dark:text-[#35D6F2]">
-                {qIdx + 1}. {pickText(q.category, language)}
-              </div>
-              <h2 className="mt-1.5 text-base font-bold text-[#0B132B] dark:text-[#F4F6FC]">
-                {pickText(q.prompt, language)}
-              </h2>
-              <div className="mt-4 space-y-2.5">
-                {q.options.map((opt, optIdx) => (
-                  <button
-                    key={opt.label.en}
-                    type="button"
-                    onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: optIdx }))}
-                    className={`w-full rounded-xl border p-3.5 text-start text-sm transition ${
-                      answers[q.id] === optIdx
-                        ? 'border-[#0891B2] bg-[#0891B2]/10 font-semibold dark:border-[#35D6F2] dark:bg-[#35D6F2]/10'
-                        : 'border-[#D2DCEB] bg-white hover:border-[#0891B2]/50 dark:border-[#23335E] dark:bg-[#0B1328]'
+            <fieldset key={q.id} className="surface-card rounded-2xl p-5 sm:p-6 space-y-3">
+              <legend className="text-xs font-semibold uppercase tracking-wider text-[var(--accent-cyan)]">
+                {qIdx + 1}. {pickText(q.area, lang)} ({q.weight} pts)
+              </legend>
+              <p className="font-medium text-[var(--text-primary)]">{pickText(q.question, lang)}</p>
+              <div className="space-y-2 pt-1">
+                {q.options.map((opt, oIdx) => (
+                  <label
+                    key={oIdx}
+                    className={`flex items-start gap-3 rounded-xl border p-3.5 cursor-pointer transition-colors ${
+                      selected[q.id] === oIdx
+                        ? 'border-[var(--accent-cyan)] bg-[var(--accent-cyan-soft)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 hover:border-[var(--border-strong)]'
                     }`}
                   >
-                    {pickText(opt.label, language)}
-                  </button>
+                    <input
+                      type="radio"
+                      name={q.id}
+                      checked={selected[q.id] === oIdx}
+                      onChange={() => setSelected((prev) => ({ ...prev, [q.id]: oIdx }))}
+                      className="mt-1 accent-[var(--accent-cyan)]"
+                    />
+                    <span className="text-sm text-[var(--text-primary)]">{pickText(opt.label, lang)}</span>
+                  </label>
                 ))}
               </div>
-            </div>
+            </fieldset>
           ))}
 
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-xs text-[var(--text-muted)]">
+              {Object.keys(selected).length} / {SECURITY_SCORE_QUESTIONS.length}{' '}
+              {lang === 'ar' ? 'أسئلة مجابة' : lang === 'ku' ? 'پرسیار وەڵامدراونەتەوە' : 'answered'}
+            </span>
             <button
-              type="button"
+              type="submit"
               disabled={!allAnswered}
-              onClick={handleCalculate}
-              className="cz-btn-primary"
+              className="btn-primary rounded-xl px-6 py-3 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <Gauge className="h-4 w-4" />
-              {t.securityScore.calculateBtn}
+              {lang === 'ar' ? 'احسب نتيجتي' : lang === 'ku' ? 'نمرەکەم هەژمار بکە' : 'Calculate My Score'}
             </button>
           </div>
-        </div>
+        </form>
       ) : (
-        <div className="mt-8 space-y-6">
-          <div className="cz-card p-8 text-center">
-            <div className="mx-auto inline-flex h-28 w-28 flex-col items-center justify-center rounded-full border-4 border-[#0891B2] bg-[#0891B2]/10 dark:border-[#35D6F2] dark:bg-[#35D6F2]/10">
-              <span className="font-mono text-3xl font-extrabold text-[#0891B2] dark:text-[#35D6F2]">
-                {results.total}
-              </span>
-              <span className="text-xs text-[#475569] dark:text-[#A8B2C7]">/ 100</span>
+        <div className="surface-card rounded-2xl p-6 sm:p-8 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--accent-cyan)]">
+                {lang === 'ar' ? 'تقييمك' : lang === 'ku' ? 'هەڵسەنگاندنت' : 'Assessment Result'}
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[var(--text-primary)] mt-1">
+                {pickText(result.tier, lang)}
+              </h2>
             </div>
-            <h2 className="mt-4 text-2xl font-extrabold text-[#0B132B] dark:text-[#F4F6FC]">
-              {results.level}
-            </h2>
-            <p className="mt-2 text-sm text-[#475569] dark:text-[#A8B2C7]">
-              Personal habit snapshot (+40 XP earned for completing self-audit).
-            </p>
+            <div className="rounded-2xl border border-[var(--border-accent)] bg-[var(--accent-cyan-soft)] px-6 py-4 text-center">
+              <div className="font-display text-4xl font-bold text-[var(--accent-cyan)]">{result.score}</div>
+              <div className="text-xs text-[var(--text-muted)]">/ 100</div>
+            </div>
           </div>
 
           <div className="grid gap-6 md:grid-cols-2">
-            <div className="cz-card p-6">
-              <h3 className="flex items-center gap-2 text-base font-bold text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2 className="h-5 w-5" />
-                Strengths
+            <div className="surface-elevated rounded-xl p-5 space-y-2.5">
+              <h3 className="font-display text-base font-bold text-[var(--status-success)]">
+                {lang === 'ar' ? 'نقاط القوة' : lang === 'ku' ? 'خاڵە بەهێزەکان' : 'Strengths'}
               </h3>
-              <ul className="mt-4 space-y-2.5 text-sm text-[#475569] dark:text-[#A8B2C7]">
-                {results.strengths.length === 0 ? (
-                  <li>You are starting fresh—small changes below will quickly raise your resilience.</li>
-                ) : (
-                  results.strengths.map((s) => <li key={s}>• {s}</li>)
-                )}
-              </ul>
+              {result.strengths.length > 0 ? (
+                <ul className="space-y-1.5 text-sm text-[var(--text-secondary)] list-disc ps-5">
+                  {result.strengths.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-[var(--text-muted)]">
+                  {lang === 'ar' ? 'ابدأ بالتحسينات المقترحة أدناه.' : lang === 'ku' ? 'لە چاکسازییەکانی خوارەوە دەست پێ بکە.' : 'Start with the high-impact quick wins on the right.'}
+                </p>
+              )}
             </div>
 
-            <div className="cz-card p-6">
-              <h3 className="flex items-center gap-2 text-base font-bold text-amber-700 dark:text-amber-300">
-                <ShieldAlert className="h-5 w-5" />
-                Areas to Improve & Recommended Labs
+            <div className="surface-elevated rounded-xl p-5 space-y-2.5">
+              <h3 className="font-display text-base font-bold text-[var(--status-warning)]">
+                {lang === 'ar' ? 'مجالات التحسين' : lang === 'ku' ? 'بوارەکانی باشترکردن' : 'Areas to Improve'}
               </h3>
-              <ul className="mt-4 space-y-3 text-sm text-[#475569] dark:text-[#A8B2C7]">
-                {results.improvements.length === 0 ? (
-                  <li>Great consistency across all 10 habit categories—keep software updated and test Cyber Lab!</li>
-                ) : (
-                  results.improvements.map((item) => (
-                    <li key={item.text} className="space-y-1">
-                      <div>• {item.text}</div>
-                      {item.path && (
-                        <Link
-                          to={item.path}
-                          className="inline-block text-xs font-semibold text-[#0891B2] hover:underline dark:text-[#35D6F2]"
-                        >
-                          Recommended: {item.label} →
-                        </Link>
-                      )}
-                    </li>
-                  ))
-                )}
-              </ul>
+              {result.improvements.length > 0 ? (
+                <ul className="space-y-2.5 text-sm">
+                  {result.improvements.map((imp) => {
+                    const recTopic = EDUCATION_TOPICS.find((t) => t.id === imp.recId);
+                    const recLab = CYBER_LABS.find((l) => l.id === imp.labId);
+                    return (
+                      <li key={imp.area} className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[var(--text-secondary)]">{imp.area}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {recTopic && (
+                            <Link
+                              to={`/academy/${recTopic.id}`}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-cyan)] hover:underline"
+                            >
+                              {lang === 'ar' ? 'درس' : lang === 'ku' ? 'وانە' : 'Academy'}
+                              <ArrowRight className="h-3 w-3 rtl:rotate-180" />
+                            </Link>
+                          )}
+                          {recLab && (
+                            <Link
+                              to={`/lab/${recLab.id}`}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-violet)] hover:underline"
+                            >
+                              {lang === 'ar' ? 'مختبر' : lang === 'ku' ? 'تاقیگە' : 'Lab'}
+                              <ArrowRight className="h-3 w-3 rtl:rotate-180" />
+                            </Link>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-sm text-[var(--text-muted)]">
+                  {lang === 'ar' ? 'ممتاز! حافظ على هذه العادات واختبر نفسك في المختبرات.' : lang === 'ku' ? 'زۆر باشە! بەردەوام بە و تاقیگەکان تاقی بکەرەوە.' : 'Great baseline habits! Keep practicing in Cyber Lab.'}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex justify-center">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => {
-                setAnswers({});
                 setSubmitted(false);
+                setSelected({});
               }}
-              className="cz-btn-secondary"
+              className="btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm"
             >
               <RotateCcw className="h-4 w-4" />
-              {t.securityScore.retakeBtn}
+              {pickText(UI_TRANSLATIONS.controls.reset, lang)}
             </button>
+            <Link to="/lab" className="btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm">
+              {pickText(UI_TRANSLATIONS.nav.lab, lang)}
+              <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+            </Link>
           </div>
         </div>
       )}
     </div>
   );
-}
+};

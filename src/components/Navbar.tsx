@@ -1,45 +1,58 @@
-import { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
-import { Globe, Menu, Moon, Sun, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { NavLink, Link } from 'react-router-dom';
+import { Menu, X, Sun, Moon, Globe, User } from 'lucide-react';
+import { CyberziLogo } from './CyberziLogo';
 import { useApp } from '../context/AppContext';
-import { LANGUAGES } from '../i18n';
-import { CyberziLogo } from './Logo';
+import { UI_TRANSLATIONS, pickText } from '../i18n/translations';
+import type { Language } from '../types/core';
 
-export function Navbar() {
-  const { theme, toggleTheme, language, setLanguage, t } = useApp();
+const LANGUAGES: { code: Language; label: string; native: string }[] = [
+  { code: 'en', label: 'EN', native: 'English' },
+  { code: 'ar', label: 'AR', native: 'العربية' },
+  { code: 'ku', label: 'KU', native: 'کوردی' },
+];
+
+export const Navbar: React.FC = () => {
+  const { lang, setLang, theme, toggleTheme, progress, accountUser } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  // Per Master Prompt Section 4: Desktop nav contains Logo, Home, Explore, Operation Zero, CyberZi Challenges, Language, Theme (+ optional Account)
   const navItems = [
-    { to: '/', label: t.nav.home, end: true },
-    { to: '/education', label: t.nav.education },
-    { to: '/lab', label: t.nav.lab },
-    { to: '/radar', label: t.nav.radar },
-    { to: '/operation-zero', label: t.nav.operationZero, highlight: true },
-    { to: '/challenges', label: t.nav.challenges },
+    { to: '/', label: pickText(UI_TRANSLATIONS.nav.home, lang), end: true },
+    { to: '/explore', label: pickText(UI_TRANSLATIONS.nav.explore, lang) },
+    { to: '/operation-zero', label: pickText(UI_TRANSLATIONS.nav.opZero, lang), accent: true },
+    { to: '/challenges', label: pickText(UI_TRANSLATIONS.nav.challenges, lang) },
   ];
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#D2DCEB]/80 bg-white/85 backdrop-blur-md dark:border-[#23335E]/90 dark:bg-[#080D1B]/85">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <Link to="/" className="shrink-0 rounded-lg focus-visible:outline-none">
-          <CyberziLogo size={34} />
+    <header className="sticky top-0 z-50 surface-glass">
+      <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-3 px-4 sm:px-6">
+        <Link
+          to="/"
+          onClick={() => setMobileOpen(false)}
+          className="shrink-0 rounded-lg focus-visible:outline-none"
+          aria-label="CyberZi Home"
+        >
+          <CyberziLogo />
         </Link>
 
-        {/* Desktop Nav */}
-        <nav aria-label="Primary Navigation" className="hidden items-center gap-1 lg:flex">
+        <nav className="hidden lg:flex items-center gap-1" aria-label="Main navigation">
           {navItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.end}
               className={({ isActive }) =>
-                `rounded-xl px-3 py-2 text-sm font-medium transition ${
+                [
+                  'px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap',
                   isActive
-                    ? 'bg-[#0891B2]/12 text-[#0891B2] dark:bg-[#35D6F2]/15 dark:text-[#35D6F2]'
-                    : item.highlight
-                    ? 'border border-[#8965FF]/40 bg-[#8965FF]/10 text-[#6D28D9] hover:bg-[#8965FF]/20 dark:text-[#C4B5FD]'
-                    : 'text-[#475569] hover:bg-slate-100 hover:text-[#0B132B] dark:text-[#A8B2C7] dark:hover:bg-[#162244] dark:hover:text-[#F4F6FC]'
-                }`
+                    ? item.accent
+                      ? 'bg-[var(--accent-violet-soft)] text-[var(--accent-violet)] border border-[var(--accent-violet)]/35'
+                      : 'bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]'
+                    : item.accent
+                      ? 'text-[var(--text-primary)] hover:bg-[var(--accent-violet-soft)] hover:text-[var(--accent-violet)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]/60',
+                ].join(' ')
               }
             >
               {item.label}
@@ -47,82 +60,151 @@ export function Navbar() {
           ))}
         </nav>
 
-        {/* Controls */}
         <div className="flex items-center gap-2">
-          {/* Language Switcher */}
-          <div className="relative flex items-center rounded-xl border border-[#D2DCEB] bg-[#F4F7FC] p-0.5 dark:border-[#23335E] dark:bg-[#111B35]">
-            <Globe className="mx-1.5 hidden h-3.5 w-3.5 text-[#475569] dark:text-[#A8B2C7] sm:block" aria-hidden="true" />
-            {LANGUAGES.map((lang) => (
+          <Link
+            to="/account"
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--accent-cyan)] transition-colors whitespace-nowrap shrink-0"
+            title={pickText(UI_TRANSLATIONS.nav.account, lang)}
+          >
+            <User className="h-3.5 w-3.5 text-[var(--accent-cyan)]" aria-hidden="true" />
+            <span>{accountUser ? accountUser.displayName : `${progress.xp} ${pickText(UI_TRANSLATIONS.controls.xp, lang)}`}</span>
+          </Link>
+
+          <div
+            className="hidden sm:flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-0.5"
+            role="group"
+            aria-label={pickText(UI_TRANSLATIONS.controls.language, lang)}
+          >
+            <Globe className="mx-1.5 h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+            {LANGUAGES.map((l) => (
               <button
-                key={lang.code}
+                key={l.code}
                 type="button"
-                onClick={() => setLanguage(lang.code)}
-                aria-pressed={language === lang.code}
-                className={`min-h-[34px] rounded-lg px-2 py-1 text-xs font-semibold transition ${
-                  language === lang.code
-                    ? 'bg-[#0891B2] text-white dark:bg-[#35D6F2] dark:text-[#080D1B]'
-                    : 'text-[#475569] hover:text-[#0B132B] dark:text-[#A8B2C7] dark:hover:text-[#F4F6FC]'
+                onClick={() => setLang(l.code)}
+                className={`px-2 py-1 text-xs font-semibold rounded-md transition-colors ${
+                  lang === l.code
+                    ? 'bg-[var(--accent-cyan)] text-[#06101f]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
+                aria-pressed={lang === l.code}
+                title={l.native}
               >
-                {lang.label}
+                {l.label}
               </button>
             ))}
           </div>
 
-          {/* Theme Toggle */}
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={theme === 'dark' ? t.controls.lightMode : t.controls.darkMode}
-            title={theme === 'dark' ? t.controls.lightMode : t.controls.darkMode}
-            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#D2DCEB] bg-white text-[#0B132B] transition hover:border-[#0891B2] dark:border-[#23335E] dark:bg-[#111B35] dark:text-[#F4F6FC] dark:hover:border-[#35D6F2]"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-[var(--text-primary)] hover:border-[var(--accent-cyan)] transition-colors"
+            aria-label={
+              theme === 'dark'
+                ? pickText(UI_TRANSLATIONS.controls.themeLight, lang)
+                : pickText(UI_TRANSLATIONS.controls.themeDark, lang)
+            }
+            title={
+              theme === 'dark'
+                ? pickText(UI_TRANSLATIONS.controls.themeLight, lang)
+                : pickText(UI_TRANSLATIONS.controls.themeDark, lang)
+            }
           >
-            {theme === 'dark' ? <Sun className="h-4 w-4 text-[#35D6F2]" /> : <Moon className="h-4 w-4 text-[#6D28D9]" />}
+            {theme === 'dark' ? <Sun className="h-4 w-4 text-[var(--accent-cyan)]" /> : <Moon className="h-4 w-4 text-[var(--accent-violet)]" />}
           </button>
 
-          {/* Mobile Menu Button */}
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-[var(--text-primary)] lg:hidden"
             aria-expanded={mobileOpen}
-            aria-label={mobileOpen ? t.nav.closeMenu : t.nav.menu}
-            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#D2DCEB] bg-white text-[#0B132B] lg:hidden dark:border-[#23335E] dark:bg-[#111B35] dark:text-[#F4F6FC]"
+            aria-label={
+              mobileOpen ? pickText(UI_TRANSLATIONS.controls.close, lang) : pickText(UI_TRANSLATIONS.controls.menu, lang)
+            }
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile One-Hand Navigation Drawer */}
       {mobileOpen && (
-        <div className="border-t border-[#D2DCEB] bg-white px-4 pb-5 pt-3 lg:hidden dark:border-[#23335E] dark:bg-[#0B1328]">
-          <nav aria-label="Mobile Navigation" className="grid gap-1.5">
-            {[
-              ...navItems,
-              { to: '/security-score', label: t.nav.securityScore },
-              { to: '/local-safety', label: t.nav.localSafety },
-              { to: '/about', label: t.nav.about },
-              { to: '/privacy', label: t.nav.privacy },
-            ].map((item) => (
+        <div className="lg:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-4 py-4 space-y-3">
+          <nav className="grid gap-1.5" aria-label="Mobile navigation">
+            {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.end}
                 onClick={() => setMobileOpen(false)}
                 className={({ isActive }) =>
-                  `flex min-h-[46px] items-center justify-between rounded-xl px-4 text-sm font-semibold transition ${
+                  [
+                    'flex min-h-[44px] items-center justify-between rounded-xl px-4 text-sm font-medium transition-colors',
                     isActive
-                      ? 'bg-[#0891B2]/15 text-[#0891B2] dark:bg-[#35D6F2]/15 dark:text-[#35D6F2]'
-                      : 'text-[#0B132B] hover:bg-slate-100 dark:text-[#F4F6FC] dark:hover:bg-[#162244]'
-                  }`
+                      ? 'bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)] border border-[var(--border-accent)]'
+                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]',
+                  ].join(' ')
                 }
               >
                 <span>{item.label}</span>
               </NavLink>
             ))}
+            <NavLink
+              to="/security-score"
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `flex min-h-[44px] items-center rounded-xl px-4 text-sm font-medium ${
+                  isActive ? 'bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]'
+                }`
+              }
+            >
+              {pickText(UI_TRANSLATIONS.nav.securityScore, lang)}
+            </NavLink>
+            <NavLink
+              to="/safety-guide"
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `flex min-h-[44px] items-center rounded-xl px-4 text-sm font-medium ${
+                  isActive ? 'bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]'
+                }`
+              }
+            >
+              {pickText(UI_TRANSLATIONS.nav.safetyGuide, lang)}
+            </NavLink>
+            <NavLink
+              to="/account"
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `flex min-h-[44px] items-center rounded-xl px-4 text-sm font-medium ${
+                  isActive ? 'bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]' : 'text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]'
+                }`
+              }
+            >
+              {pickText(UI_TRANSLATIONS.nav.account, lang)}
+            </NavLink>
           </nav>
+
+          <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--text-muted)]">
+              {pickText(UI_TRANSLATIONS.controls.language, lang)}
+            </span>
+            <div className="flex gap-1.5">
+              {LANGUAGES.map((l) => (
+                <button
+                  key={l.code}
+                  type="button"
+                  onClick={() => setLang(l.code)}
+                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold border transition-colors ${
+                    lang === l.code
+                      ? 'bg-[var(--accent-cyan)] text-[#06101f] border-transparent'
+                      : 'border-[var(--border-subtle)] text-[var(--text-primary)]'
+                  }`}
+                >
+                  {l.native}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </header>
   );
-}
+};

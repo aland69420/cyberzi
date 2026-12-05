@@ -1,123 +1,179 @@
-import { useState } from 'react';
-import { CheckCircle2, Mail } from 'lucide-react';
-import { StatusNotice } from '../ui/Common';
+import React, { useMemo, useState } from 'react';
+import { MailWarning, CheckCircle2 } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import type { LearningLevel } from '../../types/core';
 
-interface SampleEmail {
-  id: string;
-  subject: string;
-  fromDisplay: string;
-  returnPath: string;
-  authResults: string;
-  body: string;
-  isPhishing: boolean;
-  clues: string;
+interface Props {
+  difficulty: LearningLevel;
+  onComplete: () => void;
 }
 
-const SAMPLE_EMAILS: SampleEmail[] = [
+interface EmailSample {
+  id: string;
+  from: string;
+  replyTo: string;
+  authHeader?: string;
+  subject: string;
+  linkText: string;
+  verdict: 'phishing' | 'legitimate';
+  cues: string[];
+  minLevel?: LearningLevel;
+}
+
+const EMAIL_SAMPLES: EmailSample[] = [
   {
-    id: 'em-1',
-    subject: 'URGENT: Corporate SSO Certificate Expiring — Re-verify Today',
-    fromDisplay: 'IT Identity Desk <security@aurelia-dynamics.example>',
-    returnPath: 'bounce@sso-reverify-portal[.]example',
-    authResults: 'SPF=fail; DKIM=none; DMARC=fail',
-    body: 'Your SSO access expires in 2 hours. Confirm your password and MFA code immediately at https://aurelia-sso-check[.]example/login.',
-    isPhishing: true,
-    clues: 'Display domain spoofs aurelia-dynamics, Return-Path mismatches, DMARC/SPF failed, and link goes to lookalike `aurelia-sso-check.example`.',
+    id: 'mail-1',
+    from: 'IT Helpdesk <support@it-desk-verify.example>',
+    replyTo: 'collect@external-drop.example',
+    subject: 'Password expires in 20 minutes — mandatory re-validation',
+    linkText: 'https://portal.cyberzi-demo.example.verify-auth.example/sso',
+    verdict: 'phishing',
+    cues: ['Urgent 20-minute threat', 'Lookalike domain ends in verify-auth.example', 'Reply-To points to unrelated domain'],
   },
   {
-    id: 'em-2',
-    subject: 'Monthly Security Maintenance Window — Friday 22:00 UTC',
-    fromDisplay: 'Infrastructure Ops <ops@aurelia-dynamics.example>',
-    returnPath: 'ops@aurelia-dynamics.example',
-    authResults: 'SPF=pass; DKIM=pass; DMARC=pass',
-    body: 'Reminder: Scheduled patching on staging nodes occurs Friday 22:00 UTC. No credentials or user action are requested. View internal calendar.',
-    isPhishing: false,
-    clues: 'Aligned Return-Path, SPF/DKIM/DMARC all pass, no credential harvest link, no panic coercion.',
+    id: 'mail-2',
+    from: 'Security Operations <secops@cyberzi-demo.internal>',
+    replyTo: 'secops@cyberzi-demo.internal',
+    authHeader: 'SPF=pass DKIM=pass DMARC=pass (p=reject)',
+    subject: 'Scheduled maintenance window: Friday 02:00 UTC',
+    linkText: 'https://status.cyberzi-demo.internal/maintenance',
+    verdict: 'legitimate',
+    cues: ['Matches internal domain', 'Aligned Reply-To & DMARC=pass', 'No credential/OTP prompt'],
   },
   {
-    id: 'em-3',
-    subject: 'Invoice #88412 Overdue — Enable Macros to View PDF',
-    fromDisplay: 'Billing Partner <accounts@supplier-pay[.]example>',
-    returnPath: 'mailer@promo-vps[.]example',
-    authResults: 'SPF=softfail; DMARC=fail',
-    body: 'Attached: Invoice_88412.docm. Open in Microsoft Word and click "Enable Content" to release payment hold.',
-    isPhishing: true,
-    clues: 'Macro-enabled `.docm` attachment disguised as an invoice plus mismatched `promo-vps` Return-Path.',
+    id: 'mail-3',
+    from: 'Courier Parcel Desk <delivery@parcel-fee-iq.example>',
+    replyTo: 'delivery@parcel-fee-iq.example',
+    subject: 'Unpaid 1,500 IQD customs fee — enter card & PIN to release package',
+    linkText: 'http://pay-iq-parcel.example/card',
+    verdict: 'phishing',
+    cues: ['Requests card PIN (legitimate couriers never ask for PIN)', 'Insecure HTTP link', 'Unexpected fee pretext'],
+  },
+  {
+    id: 'mail-4',
+    minLevel: 'intermediate',
+    from: 'Chief Financial Officer <cfo@cyberzi-demo.internal>',
+    replyTo: 'finance-urgent@external-relay.example',
+    authHeader: 'SPF=pass (external-relay.example) DKIM=none DMARC=fail (alignment mismatch)',
+    subject: 'Confidential Q4 Vendor Wire Transfer Update',
+    linkText: 'https://docs.cyberzi-demo.internal/vendor-policy (display text) -> actual href: https://xn--cybrzi-9ua.example/wire',
+    verdict: 'phishing',
+    cues: ['DMARC alignment failed (SPF passed only for external relay)', 'Punycode/IDN homograph href mismatch', 'Executive wire pretext'],
+  },
+  {
+    id: 'mail-5',
+    minLevel: 'advanced',
+    from: 'Microsoft/SSO Security <no-reply@sso-session-guard.example>',
+    replyTo: 'no-reply@sso-session-guard.example',
+    authHeader: 'SPF=pass DKIM=pass DMARC=pass (for sso-session-guard.example)',
+    subject: 'Verify your FIDO2/TOTP session token after policy update',
+    linkText: 'https://login.cyberzi-demo.example.sso-session-guard.example/oauth/authorize',
+    verdict: 'phishing',
+    cues: ['AiTM reverse-proxy domain (sso-session-guard.example) passes its OWN SPF/DKIM while spoofing your SSO portal', 'Always verify the true root domain!'],
   },
 ];
 
-export function PhishingLab({ onComplete }: { onComplete: () => void }) {
-  const [selectedId, setSelectedId] = useState(SAMPLE_EMAILS[0].id);
-  const [verdicts, setVerdicts] = useState<Record<string, boolean>>({});
+export const PhishingLab: React.FC<Props> = ({ difficulty, onComplete }) => {
+  const { lang } = useApp();
+  const t = (en: string, ar: string, ku: string) => (lang === 'ar' ? ar : lang === 'ku' ? ku : en);
 
-  const current = SAMPLE_EMAILS.find((e) => e.id === selectedId) || SAMPLE_EMAILS[0];
-  const userVerdict = verdicts[current.id];
+  const visibleSamples = useMemo(() => {
+    const rank: Record<LearningLevel, number> = { beginner: 0, intermediate: 1, advanced: 2 };
+    return EMAIL_SAMPLES.filter((m) => rank[difficulty] >= rank[m.minLevel || 'beginner']);
+  }, [difficulty]);
 
-  const classify = (guessPhishing: boolean) => {
-    const next = { ...verdicts, [current.id]: guessPhishing };
-    setVerdicts(next);
-    const allSolved = SAMPLE_EMAILS.every((em) => next[em.id] === em.isPhishing);
-    if (allSolved) onComplete();
+  const [decisions, setDecisions] = useState<Record<string, 'phishing' | 'legitimate'>>({});
+  const [checked, setChecked] = useState(false);
+
+  const allSelected = visibleSamples.every((m) => Boolean(decisions[m.id]));
+  const correctCount = visibleSamples.filter((m) => decisions[m.id] === m.verdict).length;
+
+  const handleGrade = () => {
+    setChecked(true);
+    if (correctCount === visibleSamples.length) {
+      onComplete();
+    }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap gap-2">
-        {SAMPLE_EMAILS.map((em, i) => (
-          <button
-            key={em.id}
-            type="button"
-            onClick={() => setSelectedId(em.id)}
-            className={`min-h-[40px] rounded-xl px-4 text-xs font-semibold ${
-              selectedId === em.id ? 'cz-btn-primary' : 'cz-btn-secondary'
-            }`}
-          >
-            Sample #{i + 1} {verdicts[em.id] === em.isPhishing ? '✓' : ''}
-          </button>
-        ))}
-      </div>
-
-      <div className="cz-card p-6 space-y-4">
-        <div className="flex items-center gap-2 text-sm font-bold">
-          <Mail className="h-4 w-4 text-[#0891B2] dark:text-[#35D6F2]" />
-          <span>{current.subject}</span>
+    <div className="space-y-5">
+      {difficulty === 'beginner' && (
+        <div className="rounded-xl border border-[var(--border-accent)] bg-[var(--accent-cyan-soft)] p-3.5 text-xs text-[var(--text-primary)]">
+          {t(
+            'Beginner Tip: Check whether the root domain before the first single slash matches the sender, and watch out for requests for PINs or 20-minute deadlines.',
+            'تلميح المبتدئ: تحقق مما إذا كان النطاق الأساسي قبل أول شرطة مائلة يطابق المرسل الحقيقي، واحذر من طلب رمز PIN أو الاستعجال.',
+            'ئامۆژگاری سەرەتایی: بپشکنە دۆمەینی سەرەکی پێش یەکەم هێڵی لار هاوتای نێردەر بێت و ئاگاداری داواکردنی PIN بە.',
+          )}
         </div>
+      )}
 
-        <div className="rounded-xl border border-[#D2DCEB] bg-[#0B1328] p-4 font-mono text-xs text-[#E2E8F0] space-y-1.5 dark:border-[#23335E]">
-          <div><span className="text-[#A8B2C7]">From:</span> {current.fromDisplay}</div>
-          <div><span className="text-[#A8B2C7]">Return-Path:</span> <span className="text-[#35D6F2]">{current.returnPath}</span></div>
-          <div><span className="text-[#A8B2C7]">Authentication-Results:</span> <span className="text-amber-300">{current.authResults}</span></div>
-        </div>
-
-        <div className="rounded-xl border border-[#D2DCEB] bg-[#F8FAFC] p-4 text-sm dark:border-[#23335E] dark:bg-[#0B1328]">
-          {current.body}
-        </div>
-
-        <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={() => classify(true)} className="cz-btn-secondary">
-            Flag as Phishing
-          </button>
-          <button type="button" onClick={() => classify(false)} className="cz-btn-secondary">
-            Mark as Legitimate
-          </button>
-        </div>
-
-        {userVerdict !== undefined && (
-          <StatusNotice
-            variant={userVerdict === current.isPhishing ? 'success' : 'warning'}
-            title={userVerdict === current.isPhishing ? 'Accurate Classification' : 'Re-inspect Headers & Pretext'}
-          >
-            {current.clues}
-          </StatusNotice>
-        )}
-
-        {SAMPLE_EMAILS.every((em) => verdicts[em.id] === em.isPhishing) && (
-          <div className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-            <CheckCircle2 className="h-4 w-4" />
-            All 3 email samples accurately analyzed!
+      {visibleSamples.map((mail) => (
+        <div key={mail.id} className="surface-elevated rounded-xl p-4 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="text-xs font-mono space-y-1 text-[var(--text-secondary)]">
+              <div><strong className="text-[var(--text-muted)]">From:</strong> {mail.from}</div>
+              <div><strong className="text-[var(--text-muted)]">Reply-To:</strong> {mail.replyTo}</div>
+              {mail.authHeader && (
+                <div><strong className="text-[var(--text-muted)]">Authentication-Results:</strong> {mail.authHeader}</div>
+              )}
+              <div><strong className="text-[var(--text-muted)]">Subject:</strong> {mail.subject}</div>
+              <div>
+                <strong className="text-[var(--text-muted)]">Target URL (preview only):</strong>{' '}
+                <code className="text-[var(--accent-cyan)] break-all">{mail.linkText}</code>
+              </div>
+            </div>
+            <MailWarning className="h-5 w-5 text-[var(--accent-violet)] shrink-0" />
           </div>
+
+          <div className="flex flex-wrap gap-2">
+            {(['phishing', 'legitimate'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => {
+                  setDecisions((prev) => ({ ...prev, [mail.id]: v }));
+                  setChecked(false);
+                }}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border capitalize ${
+                  decisions[mail.id] === v
+                    ? 'bg-[var(--accent-cyan)] text-[#06101f] border-transparent'
+                    : 'border-[var(--border-strong)] text-[var(--text-primary)]'
+                }`}
+              >
+                {v === 'phishing'
+                  ? t('Mark Phishing', 'تصيد احتيالي', 'فیشینگە')
+                  : t('Mark Legitimate', 'بريد سليم', 'ڕاستەقینەیە')}
+              </button>
+            ))}
+          </div>
+
+          {checked && (
+            <div className="text-xs text-[var(--text-muted)] border-t border-[var(--border-subtle)] pt-2">
+              <strong className={decisions[mail.id] === mail.verdict ? 'text-[var(--status-success)]' : 'text-[var(--status-danger)]'}>
+                {t('Actual:', 'التصنيف الفعلي:', 'ڕاستی:')} {mail.verdict.toUpperCase()}
+              </strong>{' '}
+              — {mail.cues.join(' · ')}
+            </div>
+          )}
+        </div>
+      ))}
+
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          disabled={!allSelected}
+          onClick={handleGrade}
+          className="btn-primary rounded-xl px-5 py-2.5 text-sm disabled:opacity-50"
+        >
+          {t(`Verify All ${visibleSamples.length} Messages`, `تحقق من الرسائل (${visibleSamples.length})`, `پشکنینی هەموو نامەکان (${visibleSamples.length})`)}
+        </button>
+        {checked && (
+          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--accent-cyan)]">
+            <CheckCircle2 className="h-4 w-4" /> {correctCount} / {visibleSamples.length}{' '}
+            {t('correct', 'صحيح', 'دروست')}
+          </span>
         )}
       </div>
     </div>
   );
-}
+};

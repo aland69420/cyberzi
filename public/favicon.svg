@@ -1,15 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <defs>
-    <linearGradient id="czGrad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#35D6F2"/>
-      <stop offset="100%" stop-color="#8965FF"/>
-    </linearGradient>
-  </defs>
   <rect width="64" height="64" rx="16" fill="#080D1B"/>
-  <path d="M32 8L52 16.5V31.5C52 43.2 43.4 52.8 32 56C20.6 52.8 12 43.2 12 31.5V16.5L32 8Z" stroke="url(#czGrad)" stroke-width="3" fill="#111B35"/>
-  <path d="M39.5 24.5C37.6 22.6 34.9 21.5 32 21.5C26.2 21.5 21.5 26.2 21.5 32C21.5 37.8 26.2 42.5 32 42.5C34.9 42.5 37.6 41.4 39.5 39.5" stroke="#35D6F2" stroke-width="3.2" stroke-linecap="round"/>
-  <circle cx="40.5" cy="24.5" r="2.5" fill="#8965FF"/>
-  <circle cx="40.5" cy="39.5" r="2.5" fill="#35D6F2"/>
-  <circle cx="32" cy="32" r="2.4" fill="#F4F6FC"/>
-  <path d="M32 32H43" stroke="#8965FF" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M32 10L50 18V32C50 43.2 42.3 52.6 32 55.5C21.7 52.6 14 43.2 14 32V18L32 10Z" stroke="#35D6F2" stroke-width="2.5" fill="#111B35"/>
+  <path d="M37.5 24.5C35.8 22.8 33.6 22 31.2 22C25.9 22 22 26 22 31.5C22 37 25.9 41 31.2 41C33.8 41 36.1 40 37.8 38.2" stroke="#F4F6FC" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="40" cy="31.5" r="3" fill="#8965FF"/>
+  <path d="M32 31.5H37" stroke="#35D6F2" stroke-width="2" stroke-linecap="round"/>
 </svg>

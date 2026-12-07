@@ -94,12 +94,19 @@ class HttpPayloadError extends Error {
 }
 
 function readJsonBody(req, maxBytes = 64 * 1024) {
-  if (req.body !== undefined) {
-    if (typeof req.body === 'object' && req.body !== null && !Buffer.isBuffer(req.body)) {
-      return Promise.resolve(req.body);
+  let preParsed;
+  try {
+    preParsed = req.body;
+  } catch (err) {
+    return Promise.reject(new HttpPayloadError(err?.statusCode || 400, err?.message || 'Invalid JSON'));
+  }
+
+  if (preParsed !== undefined) {
+    if (typeof preParsed === 'object' && preParsed !== null && !Buffer.isBuffer(preParsed)) {
+      return Promise.resolve(preParsed);
     }
     try {
-      const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body || '');
+      const raw = Buffer.isBuffer(preParsed) ? preParsed.toString('utf8') : String(preParsed || '');
       if (Buffer.byteLength(raw, 'utf8') > maxBytes) {
         return Promise.reject(new HttpPayloadError(413, 'Payload too large'));
       }

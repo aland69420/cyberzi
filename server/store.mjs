@@ -232,8 +232,13 @@ function isSchemaMissingError(status, text) {
 
 class SupabaseStore {
   constructor(supabaseUrl, serviceRoleKey) {
-    this.baseUrl = supabaseUrl.replace(/\/+$/, '');
-    this.serviceKey = serviceRoleKey;
+    const cleanedUrl = String(supabaseUrl || '').trim().replace(/^["']|["']$/g, '');
+    try {
+      this.baseUrl = new URL(cleanedUrl).origin;
+    } catch {
+      this.baseUrl = cleanedUrl.replace(/\/+$/, '');
+    }
+    this.serviceKey = String(serviceRoleKey || '').trim().replace(/^["']|["']$/g, '');
   }
 
   getStorageInfo() {

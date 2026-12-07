@@ -191,3 +191,73 @@ try {
     // ignore
   }
 }
+
+// 8. Verify Vercel rewrite path + FACILITATOR_PASSCODE/SESSION_SECRET env aliases + pre-parsed req.body
+{
+  const { createApiHandler } = await import('../server/app.mjs');
+  const vercelHandler = createApiHandler({
+    VERCEL: '1',
+    FACILITATOR_PASSCODE: 'vercel-pin-77',
+    SESSION_SECRET: 'vercel-session-secret',
+    CYBERZI_DB_PATH: ':memory:',
+  });
+
+  async function invokeMock(method, url, headers = {}, body = undefined) {
+    let statusCode = 0;
+    let respHeaders = {};
+    let rawBody = '';
+    const req = { method, url, headers, body, socket: { remoteAddress: '127.0.0.1' } };
+    const res = {
+      writeHead(code, hdrs) {
+        statusCode = code;
+        respHeaders = hdrs || {};
+      },
+      end(chunk) {
+        rawBody += chunk || '';
+      },
+    };
+    await vercelHandler(req, res);
+    return { statusCode, headers: respHeaders, json: JSON.parse(rawBody) };
+  }
+
+  const health = await invokeMock('GET', '/api/index?__cyberzi_path=health', { host: 'www.cyberzi.com' });
+  assert.equal(health.statusCode, 200);
+  assert.equal(health.json.pinSource, 'FACILITATOR_PASSCODE');
+
+  const authMe = await invokeMock('GET', '/api/index?__cyberzi_path=auth/me', { host: 'www.cyberzi.com' });
+  assert.equal(authMe.statusCode, 200);
+  assert.deepEqual(authMe.json, { user: null, progress: null });
+
+  const badState = await invokeMock(
+    'GET',
+    '/api/index?__cyberzi_path=opzero/facilitator/state&session=OZ-2026',
+    { host: 'www.cyberzi.com', 'x-facilitator-pin': '2026' },
+  );
+  assert.equal(badState.statusCode, 401);
+
+  const okLogin = await invokeMock(
+    'POST',
+    '/api/index?__cyberzi_path=opzero/facilitator/login',
+    { host: 'www.cyberzi.com', 'content-type': 'application/json' },
+    { pin: 'vercel-pin-77' },
+  );
+  assert.equal(okLogin.statusCode, 200);
+  assert.ok(okLogin.json.token);
+
+  const okState = await invokeMock(
+    'GET',
+    '/api/index?__cyberzi_path=opzero/facilitator/state&session=OZ-2026',
+    { host: 'www.cyberzi.com', 'x-facilitator-pin': 'vercel-pin-77' },
+  );
+  assert.equal(okState.statusCode, 200);
+  assert.equal(okState.json.code, 'OZ-2026');
+
+  const okSessions = await invokeMock(
+    'GET',
+    '/api/index?__cyberzi_path=opzero/facilitator/sessions',
+    { host: 'www.cyberzi.com', authorization: `Bearer ${okLogin.json.token}` },
+  );
+  assert.equal(okSessions.statusCode, 200);
+  assert.ok(Array.isArray(okSessions.json.sessions));
+  console.log('VERCEL REWRITE & ENV ALIAS TESTS PASSED');
+}

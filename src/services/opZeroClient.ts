@@ -648,11 +648,24 @@ export function clearLocalParticipantToken() {
   }
 }
 
+async function parseJsonResponse<T = any>(res: Response): Promise<T> {
+  const contentType = res.headers.get('content-type') || '';
+  const text = await res.text();
+  if (!contentType.includes('application/json') && /^\s*</.test(text)) {
+    throw new Error('API returned HTML instead of JSON. Check that /api/* functions are deployed.');
+  }
+  try {
+    return (text ? JSON.parse(text) : {}) as T;
+  } catch {
+    throw new Error(`Invalid JSON response from server (HTTP ${res.status})`);
+  }
+}
+
 export async function fetchSessionPublic(code: string): Promise<PublicSessionSummary> {
   try {
     const res = await fetch(`/api/opzero/session/${encodeURIComponent(code)}`);
     if (res.ok) {
-      const data = await res.json();
+      const data = await parseJsonResponse<any>(res);
       return { ...data, mode: 'server' };
     }
     if (res.status === 404) throw new Error('Session not found');
@@ -676,7 +689,7 @@ export async function joinOrResumeParticipant(payload: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
+    const data = await parseJsonResponse<any>(res);
     if (!res.ok) throw new Error(data.error || 'Unable to join session');
     saveLocalParticipantToken(payload.sessionCode, data.participant.id);
     return { participant: data.participant, session: { ...data.session, mode: 'server' } };
@@ -720,7 +733,7 @@ export async function submitSequentialAnswer(payload: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
+    const data = await parseJsonResponse<any>(res);
     if (!res.ok) throw new Error(data.error || 'Submission failed');
     return {
       consequence: data.consequence,
@@ -754,7 +767,7 @@ export async function fetchFacilitatorState(sessionCode: string, pin: string): P
     const res = await fetch(`/api/opzero/facilitator/state?session=${encodeURIComponent(sessionCode)}`, {
       headers: { 'X-Facilitator-Pin': pin },
     });
-    const data = await res.json();
+    const data = await parseJsonResponse<any>(res);
     if (!res.ok) throw new Error(data.error || 'Unauthorized');
     return { ...data, mode: 'server' };
   } catch (err: any) {
@@ -778,7 +791,7 @@ export async function runFacilitatorAction(
       headers: { 'Content-Type': 'application/json', 'X-Facilitator-Pin': pin },
       body: JSON.stringify({ sessionCode, action }),
     });
-    const data = await res.json();
+    const data = await parseJsonResponse<any>(res);
     if (!res.ok) throw new Error(data.error || 'Action failed');
     return { ...data, mode: 'server' };
   } catch (err: any) {
@@ -817,7 +830,7 @@ export async function fetchFacilitatorSessions(pin: string): Promise<Facilitator
       headers: { 'X-Facilitator-Pin': pin },
     });
     if (!res.ok) return [];
-    const data = await res.json();
+    const data = await parseJsonResponse<any>(res);
     return Array.isArray(data.sessions) ? data.sessions : [];
   } catch {
     const all = readLocalSessions();
@@ -833,7 +846,7 @@ export async function deleteFacilitatorSession(sessionCode: string, pin: string)
       body: JSON.stringify({ sessionCode, action: 'delete' }),
     });
     if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
+      const data = await parseJsonResponse<any>(res).catch(() => ({}));
       throw new Error(data.error || 'Delete failed');
     }
   } catch (err: any) {
